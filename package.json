@@ -1,0 +1,15 @@
+{
+    "name": "smart-study-analyzer",
+    "version": "1.0.0",
+    "description": "Smart Study Pattern Analyzer Monorepo",
+    "scripts": {
+        "start:client": "cd client && npm run dev",
+        "start:server": "cd server && npm run dev",
+        "start:ml": "cd ml-engine && python app.py",
+        "start:ml:venv": "cd ml-engine && venv\\Scripts\\python.exe app.py",
+        "dev": "concurrently \"npm run start:server\" \"npm run start:client\" \"npm run start:ml:venv\""
+    },
+    "devDependencies": {
+        "concurrently": "^8.2.2"
+    }
+}
