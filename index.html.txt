@@ -6,7 +6,7 @@ head
     titleMy GitHub Websitetitle
 head
 body
-    h1Hello World!h1
+    h1 Devops!h1
     pThis site is hosted on GitHub Pages.p
 body
 html
