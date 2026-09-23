@@ -8,7 +8,7 @@ import Course from '../models/Course.js';
 export const createModule = async (req, res) => {
     try {
         const { courseId } = req.params;
-        const { title, description, content, videoUrl, resources, order } = req.body;
+        const { title, description, content, videoUrl, documentUrl, resources, order } = req.body;
 
         const course = await Course.findById(courseId);
         if (!course) {
@@ -20,12 +20,19 @@ export const createModule = async (req, res) => {
             return res.status(403).json({ message: 'Not authorized to add modules to this course' });
         }
 
+        const sanitizeUrl = (url) => {
+            if (!url) return "";
+            const clean = url.trim();
+            return (clean.toLowerCase() === "undefined" || clean.toLowerCase() === "null") ? "" : clean;
+        };
+
         const module = await Module.create({
             courseId,
             title,
             description,
             content,
-            videoUrl,
+            videoUrl: sanitizeUrl(videoUrl),
+            documentUrl: sanitizeUrl(documentUrl),
             resources: resources || [],
             order
         });
@@ -50,7 +57,7 @@ export const getModulesByCourse = async (req, res) => {
 
         // Check access
         const isCreator = req.user.role === 'faculty' && course.createdBy.toString() === req.user._id.toString();
-        const isEnrolled = course.assignedStudents.includes(req.user._id);
+        const isEnrolled = course.assignedStudents.some(id => id.toString() === req.user._id.toString());
 
         if (!isCreator && (!isEnrolled || course.approvalStatus !== 'Approved')) {
             return res.status(403).json({ message: 'Not authorized to view these modules' });
@@ -69,7 +76,7 @@ export const getModulesByCourse = async (req, res) => {
 export const updateModule = async (req, res) => {
     try {
         const { courseId, moduleId } = req.params;
-        const { title, description, content, videoUrl, order } = req.body;
+        const { title, description, content, videoUrl, documentUrl, order } = req.body;
 
         const course = await Course.findById(courseId);
         if (!course) {
@@ -86,10 +93,17 @@ export const updateModule = async (req, res) => {
             return res.status(404).json({ message: 'Module not found' });
         }
 
+        const sanitizeUrl = (url) => {
+            if (!url) return "";
+            const clean = url.trim();
+            return (clean.toLowerCase() === "undefined" || clean.toLowerCase() === "null") ? "" : clean;
+        };
+
         module.title = title || module.title;
         module.description = description !== undefined ? description : module.description;
         module.content = content !== undefined ? content : module.content;
-        module.videoUrl = videoUrl !== undefined ? videoUrl : module.videoUrl;
+        module.videoUrl = videoUrl !== undefined ? sanitizeUrl(videoUrl) : module.videoUrl;
+        module.documentUrl = documentUrl !== undefined ? sanitizeUrl(documentUrl) : module.documentUrl;
         module.order = order || module.order;
 
         const updatedModule = await module.save();

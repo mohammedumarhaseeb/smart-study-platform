@@ -24,6 +24,48 @@ const ModuleCreation = () => {
     const [currentModuleId, setCurrentModuleId] = useState(null);
     const [moduleToDelete, setModuleToDelete] = useState(null);
 
+    const [videoSourceType, setVideoSourceType] = useState('url'); // 'url' | 'file'
+    const [docSourceType, setDocSourceType] = useState('url'); // 'url' | 'file'
+    const [uploadingVideo, setUploadingVideo] = useState(false);
+    const [uploadingDoc, setUploadingDoc] = useState(false);
+
+    const handleFileUpload = async (e, type) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const formData = new FormData();
+        formData.append('file', file);
+
+        if (type === 'video') {
+            setUploadingVideo(true);
+        } else {
+            setUploadingDoc(true);
+        }
+
+        try {
+            const config = {
+                headers: {
+                    'Authorization': `Bearer ${JSON.parse(localStorage.getItem('userInfo')).token}`,
+                }
+            };
+            const { data } = await api.post('/upload', formData, config);
+            if (type === 'video') {
+                setVideoUrl(data.url);
+            } else {
+                setDocumentUrl(data.url);
+            }
+        } catch (error) {
+            console.error('File upload failed', error);
+            alert('File upload failed. ' + (error.response?.data?.message || 'Please try again.'));
+        } finally {
+            if (type === 'video') {
+                setUploadingVideo(false);
+            } else {
+                setUploadingDoc(false);
+            }
+        }
+    };
+
     useEffect(() => {
         const user = JSON.parse(localStorage.getItem('userInfo'));
         if (!user || user.role !== 'faculty') {
@@ -100,6 +142,8 @@ const ModuleCreation = () => {
         setVideoUrl(mod.videoUrl || '');
         setDocumentUrl(mod.documentUrl || '');
         setOrder(mod.order);
+        setVideoSourceType(mod.videoUrl && mod.videoUrl.startsWith('/uploads/') ? 'file' : 'url');
+        setDocSourceType(mod.documentUrl && mod.documentUrl.startsWith('/uploads/') ? 'file' : 'url');
         setShowModal(true);
     };
 
@@ -113,6 +157,10 @@ const ModuleCreation = () => {
         setVideoUrl('');
         setDocumentUrl('');
         setOrder(modules.length + 1);
+        setVideoSourceType('url');
+        setDocSourceType('url');
+        setUploadingVideo(false);
+        setUploadingDoc(false);
     };
 
     if (!userInfo || loading) return <div className="min-h-screen flex items-center justify-center dark:bg-slate-900 dark:text-white">Loading...</div>;
@@ -273,22 +321,106 @@ const ModuleCreation = () => {
                                     ></textarea>
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Video Material URL (Optional)</label>
-                                    <input
-                                        type="url"
-                                        value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)}
-                                        className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-xl focus:ring-indigo-500 focus:border-indigo-500 bg-white dark:bg-slate-700 text-gray-900 dark:text-white"
-                                        placeholder="https://youtube.com/..."
-                                    />
+                                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Video Lecture</label>
+                                    <div className="flex gap-2 mb-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => { setVideoSourceType('url'); setVideoUrl(''); }}
+                                            className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all border ${
+                                                videoSourceType === 'url'
+                                                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                                                    : 'bg-gray-50 text-gray-600 dark:bg-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-600 hover:bg-gray-100'
+                                            }`}
+                                        >
+                                            YouTube / Link
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => { setVideoSourceType('file'); setVideoUrl(''); }}
+                                            className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all border ${
+                                                videoSourceType === 'file'
+                                                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                                                    : 'bg-gray-50 text-gray-600 dark:bg-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-600 hover:bg-gray-100'
+                                            }`}
+                                        >
+                                            Upload File
+                                        </button>
+                                    </div>
+                                    
+                                    {videoSourceType === 'url' ? (
+                                        <input
+                                            type="url"
+                                            value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)}
+                                            className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-xl focus:ring-indigo-500 focus:border-indigo-500 bg-white dark:bg-slate-700 text-gray-900 dark:text-white"
+                                            placeholder="https://youtube.com/... or external video URL"
+                                        />
+                                    ) : (
+                                        <div className="flex flex-col gap-2">
+                                            <input
+                                                type="file"
+                                                accept="video/*"
+                                                onChange={(e) => handleFileUpload(e, 'video')}
+                                                className="w-full text-sm text-gray-500 dark:text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 dark:file:bg-indigo-950/40 dark:file:text-indigo-400 hover:file:bg-indigo-100 border border-gray-200 dark:border-slate-600 rounded-xl p-1 bg-white dark:bg-slate-700"
+                                            />
+                                            {uploadingVideo && (
+                                                <p className="text-xs text-indigo-600 dark:text-indigo-400 animate-pulse font-medium">Uploading video to server, please wait...</p>
+                                            )}
+                                            {videoUrl && !uploadingVideo && (
+                                                <p className="text-xs text-emerald-600 dark:text-emerald-400 font-bold">✓ Uploaded: {videoUrl.split('/').pop()}</p>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">📄 Document / PDF URL (Optional)</label>
-                                    <input
-                                        type="url"
-                                        value={documentUrl} onChange={(e) => setDocumentUrl(e.target.value)}
-                                        className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-xl focus:ring-indigo-500 focus:border-indigo-500 bg-white dark:bg-slate-700 text-gray-900 dark:text-white"
-                                        placeholder="https://drive.google.com/... or any PDF link"
-                                    />
+                                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Document / PDF Reading</label>
+                                    <div className="flex gap-2 mb-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => { setDocSourceType('url'); setDocumentUrl(''); }}
+                                            className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all border ${
+                                                docSourceType === 'url'
+                                                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                                                    : 'bg-gray-50 text-gray-600 dark:bg-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-600 hover:bg-gray-100'
+                                            }`}
+                                        >
+                                            External Link
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => { setDocSourceType('file'); setDocumentUrl(''); }}
+                                            className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all border ${
+                                                docSourceType === 'file'
+                                                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                                                    : 'bg-gray-50 text-gray-600 dark:bg-slate-700 dark:text-slate-300 border-gray-200 dark:border-slate-600 hover:bg-gray-100'
+                                            }`}
+                                        >
+                                            Upload File
+                                        </button>
+                                    </div>
+
+                                    {docSourceType === 'url' ? (
+                                        <input
+                                            type="url"
+                                            value={documentUrl} onChange={(e) => setDocumentUrl(e.target.value)}
+                                            className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-xl focus:ring-indigo-500 focus:border-indigo-500 bg-white dark:bg-slate-700 text-gray-900 dark:text-white"
+                                            placeholder="https://drive.google.com/... or any PDF link"
+                                        />
+                                    ) : (
+                                        <div className="flex flex-col gap-2">
+                                            <input
+                                                type="file"
+                                                accept=".pdf,.doc,.docx,.txt"
+                                                onChange={(e) => handleFileUpload(e, 'document')}
+                                                className="w-full text-sm text-gray-500 dark:text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-indigo-50 file:text-indigo-700 dark:file:bg-indigo-950/40 dark:file:text-indigo-400 hover:file:bg-indigo-100 border border-gray-200 dark:border-slate-600 rounded-xl p-1 bg-white dark:bg-slate-700"
+                                            />
+                                            {uploadingDoc && (
+                                                <p className="text-xs text-indigo-600 dark:text-indigo-400 animate-pulse font-medium">Uploading document to server, please wait...</p>
+                                            )}
+                                            {documentUrl && !uploadingDoc && (
+                                                <p className="text-xs text-emerald-600 dark:text-emerald-400 font-bold">✓ Uploaded: {documentUrl.split('/').pop()}</p>
+                                            )}
+                                        </div>
+                                    )}
                                     <p className="text-xs text-gray-400 mt-1">Students must read this before taking the quiz.</p>
                                 </div>
                             </div>

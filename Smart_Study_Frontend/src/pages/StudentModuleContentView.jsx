@@ -47,9 +47,22 @@ const LockedCard = ({ message }) => (
     </div>
 );
 
+const isValidUrl = (url) => {
+    if (!url) return false;
+    const clean = url.trim().toLowerCase();
+    return clean !== '' && clean !== 'undefined' && clean !== 'null';
+};
+
+const resolveAssetUrl = (url) => {
+    if (!url) return '';
+    if (url.startsWith('http://') || url.startsWith('https://')) return url;
+    const backendOrigin = window.location.hostname === 'localhost' ? 'http://localhost:5000' : window.location.origin;
+    return `${backendOrigin}${url}`;
+};
+
 /* ════════════════════════════════════════════════════════════════
    MAIN COMPONENT
-════════════════════════════════════════════════════════════════ */
+   ════════════════════════════════════════════════════════════════ */
 const StudentModuleContentView = () => {
     const { courseId, moduleId } = useParams();
     const navigate = useNavigate();
@@ -78,6 +91,19 @@ const StudentModuleContentView = () => {
     // Video time tracking (for non-YouTube)
     const videoRef = useRef(null);
     const [videoWatchPercent, setVideoWatchPercent] = useState(0);
+
+    // ── Video helpers ──
+    const getYouTubeEmbedUrl = (url) => {
+        if (!isValidUrl(url)) return null;
+        const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
+        const match  = url.match(regExp);
+        return (match && match[2].length === 11) ? `https://www.youtube.com/embed/${match[2]}?enablejsapi=1` : null;
+    };
+
+    // ── Derive step config ──
+    const hasVideo    = isValidUrl(moduleContent?.videoUrl);
+    const hasDocument = isValidUrl(moduleContent?.documentUrl);
+    const isYoutube   = hasVideo && !!getYouTubeEmbedUrl(moduleContent?.videoUrl);
 
     // ── getConfig ──
     const getConfig = useCallback(() => {
@@ -132,6 +158,50 @@ const StudentModuleContentView = () => {
         fetchData();
     }, [navigate, fetchData]);
 
+    // YouTube Player API integration
+    useEffect(() => {
+        if (!isYoutube || !moduleContent) return;
+        
+        let ytPlayer;
+
+        const initPlayer = () => {
+            if (!document.getElementById('yt-player')) return;
+            try {
+                ytPlayer = new window.YT.Player('yt-player', {
+                    events: {
+                        'onStateChange': (event) => {
+                            if (event.data === 0) { // Ended
+                                handleMarkVideoComplete();
+                            }
+                        }
+                    }
+                });
+            } catch (err) {
+                console.error("Error creating YouTube player", err);
+            }
+        };
+
+        if (!window.YT) {
+            const tag = document.createElement('script');
+            tag.src = 'https://www.youtube.com/iframe_api';
+            const firstScriptTag = document.getElementsByTagName('script')[0];
+            firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+
+            window.onYouTubeIframeAPIReady = initPlayer;
+        } else {
+            const timer = setTimeout(initPlayer, 500);
+            return () => clearTimeout(timer);
+        }
+
+        return () => {
+            if (ytPlayer && typeof ytPlayer.destroy === 'function') {
+                try {
+                    ytPlayer.destroy();
+                } catch (e) {}
+            }
+        };
+    }, [isYoutube, moduleContent]);
+
     // ── Mark video complete ──
     const handleMarkVideoComplete = async () => {
         setMarkingVideo(true);
@@ -148,13 +218,14 @@ const StudentModuleContentView = () => {
 
     // ── Mark document complete ──
     const handleMarkDocumentComplete = async () => {
+        if (progress.documentCompleted) return;
         setMarkingDoc(true);
         try {
             await api.post('/progress/document-complete', { moduleId }, getConfig());
             setProgress(p => ({ ...p, documentCompleted: true }));
             showMsg('✅ Document marked as read! Quiz step unlocked.');
         } catch (err) {
-            showMsg(err.response?.data?.message || 'Failed to mark document.');
+            console.error('Failed to mark document complete', err);
         } finally {
             setMarkingDoc(false);
         }
@@ -192,14 +263,6 @@ const StudentModuleContentView = () => {
         finally { setIsSaving(false); setTimeout(() => setNoteMessage(''), 3000); }
     };
 
-    // ── Video helpers ──
-    const getYouTubeEmbedUrl = (url) => {
-        if (!url) return null;
-        const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
-        const match  = url.match(regExp);
-        return (match && match[2].length === 11) ? `https://www.youtube.com/embed/${match[2]}` : null;
-    };
-
     const handleVideoTimeUpdate = () => {
         const v = videoRef.current;
         if (!v || !v.duration) return;
@@ -209,11 +272,6 @@ const StudentModuleContentView = () => {
             handleMarkVideoComplete();
         }
     };
-
-    // ── Derive step config ──
-    const hasVideo    = !!moduleContent?.videoUrl;
-    const hasDocument = !!moduleContent?.documentUrl;
-    const isYoutube   = hasVideo && !!getYouTubeEmbedUrl(moduleContent?.videoUrl);
 
     const videoUnlocked    = true;
     const documentUnlocked = !hasVideo || progress.videoCompleted;
@@ -323,6 +381,7 @@ const StudentModuleContentView = () => {
                                     <>
                                         <div className="relative w-full overflow-hidden pt-[56.25%] rounded-2xl shadow-lg border border-gray-200 dark:border-slate-700 bg-black">
                                             <iframe
+                                                id="yt-player"
                                                 className="absolute top-0 left-0 w-full h-full"
                                                 src={embedUrl}
                                                 title={moduleContent.title}
@@ -334,22 +393,13 @@ const StudentModuleContentView = () => {
                                         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4 bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl">
                                             <p className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
                                                 <AlertCircle className="w-4 h-4 text-amber-500 flex-shrink-0" />
-                                                Watch the full video, then mark it as watched to unlock the next step.
+                                                Watch the full video to unlock the next step.
                                             </p>
                                             <div className="flex gap-2">
                                                 <a href={moduleContent.videoUrl} target="_blank" rel="noopener noreferrer"
                                                     className="flex items-center gap-1.5 px-3 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-lg transition-colors">
                                                     <Play className="w-3.5 h-3.5" /> YouTube
                                                 </a>
-                                                {!progress.videoCompleted && (
-                                                    <button
-                                                        onClick={handleMarkVideoComplete}
-                                                        disabled={markingVideo}
-                                                        className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold rounded-lg transition-colors shadow-sm"
-                                                    >
-                                                        {markingVideo ? 'Marking...' : <><Eye className="w-3.5 h-3.5" /> Mark as Watched</>}
-                                                    </button>
-                                                )}
                                             </div>
                                         </div>
                                     </>
@@ -357,10 +407,11 @@ const StudentModuleContentView = () => {
                                     <div className="space-y-3">
                                         <video
                                             ref={videoRef}
-                                            src={moduleContent.videoUrl}
+                                            src={resolveAssetUrl(moduleContent.videoUrl)}
                                             controls
                                             className="w-full rounded-2xl border border-gray-200 dark:border-slate-700"
                                             onTimeUpdate={handleVideoTimeUpdate}
+                                            onEnded={handleMarkVideoComplete}
                                         />
                                         <div className="flex items-center justify-between p-3 bg-gray-50 dark:bg-slate-800 rounded-xl border border-gray-200 dark:border-slate-700">
                                             <div className="flex items-center gap-2">
@@ -369,12 +420,6 @@ const StudentModuleContentView = () => {
                                                 </div>
                                                 <span className="text-xs text-gray-500 dark:text-gray-400">{videoWatchPercent}% watched</span>
                                             </div>
-                                            {!progress.videoCompleted && (
-                                                <button onClick={handleMarkVideoComplete} disabled={markingVideo}
-                                                    className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold rounded-lg">
-                                                    {markingVideo ? 'Marking...' : <><Eye className="w-3.5 h-3.5" /> Mark as Watched</>}
-                                                </button>
-                                            )}
                                         </div>
                                     </div>
                                 )}
@@ -406,9 +451,10 @@ const StudentModuleContentView = () => {
                         ) : (
                             <div className="space-y-4">
                                 <a
-                                    href={moduleContent.documentUrl}
+                                    href={resolveAssetUrl(moduleContent.documentUrl)}
                                     target="_blank"
                                     rel="noopener noreferrer"
+                                    onClick={handleMarkDocumentComplete}
                                     className="flex items-center justify-between p-5 bg-blue-50 dark:bg-blue-900/10 border border-blue-200 dark:border-blue-900/30 rounded-2xl hover:shadow-md transition-all group"
                                 >
                                     <div className="flex items-center gap-4">
@@ -426,18 +472,11 @@ const StudentModuleContentView = () => {
                                 </a>
 
                                 {!progress.documentCompleted && (
-                                    <div className="flex items-center justify-between p-4 bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-900/30 rounded-xl">
+                                    <div className="p-4 bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-900/30 rounded-xl">
                                         <p className="text-sm text-amber-700 dark:text-amber-400 font-medium flex items-center gap-2">
                                             <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                                            Read the document completely, then click "Mark as Read" to continue.
+                                            Click the link above to open and read the document to unlock the quiz.
                                         </p>
-                                        <button
-                                            onClick={handleMarkDocumentComplete}
-                                            disabled={markingDoc}
-                                            className="ml-4 flex-shrink-0 flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-bold rounded-lg transition-colors shadow-sm"
-                                        >
-                                            {markingDoc ? 'Marking...' : <><CheckCircle className="w-4 h-4" /> Mark as Read</>}
-                                        </button>
                                     </div>
                                 )}
                             </div>

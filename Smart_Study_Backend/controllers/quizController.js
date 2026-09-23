@@ -46,7 +46,7 @@ export const getQuizByModule = async (req, res) => {
 
         const course = await Course.findById(module.courseId);
         const isCreator = req.user.role === 'faculty' && course.createdBy.toString() === req.user._id.toString();
-        const isEnrolled = course.assignedStudents.includes(req.user._id);
+        const isEnrolled = course.assignedStudents.some(id => id.toString() === req.user._id.toString());
 
         if (!isCreator && (!isEnrolled || course.approvalStatus !== 'Approved')) {
             return res.status(403).json({ message: 'Not authorized' });
@@ -162,7 +162,7 @@ export const submitQuiz = async (req, res) => {
         if (!progress) {
             progress = new Progress({ studentId, courseId: module.courseId, modulesCompleted: [] });
         }
-        if (moduleProgress.isModuleCompleted && !progress.modulesCompleted.includes(quiz.moduleId)) {
+        if (moduleProgress.isModuleCompleted && !progress.modulesCompleted.some(id => id.toString() === quiz.moduleId.toString())) {
             progress.modulesCompleted.push(quiz.moduleId);
         }
         progress.completionPercentage = totalModules > 0 ? Math.round((completedModules / totalModules) * 100) : 0;

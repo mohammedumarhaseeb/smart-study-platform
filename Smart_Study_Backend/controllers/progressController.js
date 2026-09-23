@@ -169,10 +169,22 @@ export const markDocumentComplete = async (req, res) => {
         const { moduleId } = req.body;
         if (!moduleId) return res.status(400).json({ message: 'moduleId is required' });
 
+        const module = await Module.findById(moduleId);
+        if (!module) return res.status(404).json({ message: 'Module not found' });
+
         const studentId = req.user._id;
 
-        const mp = await ModuleProgress.findOne({ studentId, moduleId });
-        if (!mp || !mp.videoCompleted) {
+        let mp = await ModuleProgress.findOne({ studentId, moduleId });
+        if (!mp) {
+            mp = new ModuleProgress({
+                studentId,
+                moduleId,
+                courseId: module.courseId,
+            });
+        }
+
+        const hasVideo = !!module.videoUrl && module.videoUrl.trim() !== "" && module.videoUrl !== "undefined" && module.videoUrl !== "null";
+        if (hasVideo && !mp.videoCompleted) {
             return res.status(403).json({ message: 'Complete the video first before marking the document.' });
         }
 

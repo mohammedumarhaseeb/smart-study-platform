@@ -6,6 +6,10 @@ import rateLimit from 'express-rate-limit';
 import connectDB from './config/db.js';
 import { errorHandler, notFound } from './middleware/errorMiddleware.js';
 import authRoutes from './routes/authRoutes.js';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import fs from 'fs';
+import uploadRoutes from './routes/uploadRoutes.js';
 
 dotenv.config();
 
@@ -21,6 +25,14 @@ app.use(helmet());
 // CORS config for production could be more strict, but keeping it open for development right now
 app.use(cors());
 app.use(express.json());
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const uploadsDir = path.join(__dirname, 'uploads');
+if (!fs.existsSync(uploadsDir)) {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+}
+app.use('/uploads', express.static(uploadsDir));
 
 // Rate Limiting
 const apiLimiter = rateLimit({
@@ -56,6 +68,7 @@ import activityRoutes from './routes/activityRoutes.js';
 
 // Routes
 app.use('/api/auth', authRoutes);
+app.use('/api/upload', uploadRoutes);
 app.use('/api/study', studyRoutes);
 app.use('/api/marks', marksRoutes);
 app.use('/api/history', historyRoutes);
@@ -89,6 +102,11 @@ app.get('/api/health', (req, res) => {
 app.use(notFound);
 app.use(errorHandler);
 
-app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-});
+if (!process.env.VERCEL) {
+    app.listen(PORT, () => {
+        console.log(`Server running on port ${PORT}`);
+    });
+}
+
+export default app;
+
